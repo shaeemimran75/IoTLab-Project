@@ -1,4 +1,4 @@
-# IoTLAB – ESP32 + DHT21 Temperature & Humidity Monitor
+# IoTLab-Project – ESP32 + DHT21 Temperature & Humidity Monitor
 
 Two ESP32 **nodes**, each with a **DHT21 (AM2301)** sensor, upload readings to
 **ThingSpeak** every 20 s. A dashboard hosted on **GitHub Pages** shows both nodes'
@@ -80,7 +80,7 @@ To use a different data pin, change that node's `DHTPIN` line in the sketch.
 3. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**,
    Branch **main**, folder **/ (root)** → Save.
 4. After a minute the site is live at
-   **https://zain-ansari10.github.io/IoTLAB/**
+   **https://shaeemimran75-ansari10.github.io/IoTLab-Project/**
 
 The page shows a card per node with its own Live / Offline status, and both nodes on
 the same temperature and humidity charts. Add `?demo` to the URL to preview the layout
