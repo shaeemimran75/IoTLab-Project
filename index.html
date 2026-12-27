@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoT Lab – Temperature &amp; Humidity</title>
+<style>
+  /* ---- Theme tokens (light) ---- */
+  :root {
+    color-scheme: light;
+    --page:           #f5f5f4;
+    --surface-1:      #ffffff;
+    --border:         #e4e4e2;
+    --grid:           #ececea;
+    --text-primary:   #191919;
+    --text-secondary: #666666;
+    --n1:             #257de0;   /* node 1 = categorical slot 1 (blue)   */
+    --n2:             #f47230;   /* node 2 = categorical slot 2 (orange) */
+    --n3:             #00b894;   /* node 3 = slot 3 (aqua), if you add one */
+    --good:           #0aac23;
+    --warning:        #fbb315;
+    --critical:       #dc3c3d;
+  }
+  /* ---- Theme tokens (dark) ---- */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page:           #111111;
+      --surface-1:      #191919;
+      --border:         #2c2c2c;
+      --grid:           #262626;
+      --text-primary:   #efefef;
+      --text-secondary: #9c9c9c;
+      --n1:             #338ced;
+      --n2:             #e76624;
+      --n3:             #00a888;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+  h1 { font-size: 22px; margin: 0; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 13px;
+    background: var(--surface-1); border: 1px solid var(--border);
+  }
+  .pill svg, .nstatus svg { width: 14px; height: 14px; flex: none; }
+
+  .banner {
+    margin: 16px 0 0; padding: 10px 14px; border-radius: 8px;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-left: 4px solid var(--warning); font-size: 14px;
+  }
+  .banner div + div { margin-top: 4px; }
+
+  /* ---- node cards ---- */
+  .nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin: 20px 0; }
+  .node-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .node-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .node-head .key { width: 16px; height: 4px; border-radius: 2px; }
+  .node-head .name { font-weight: 600; font-size: 15px; }
+  .nstatus { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .metrics .label { color: var(--text-secondary); font-size: 12px; }
+  .metrics .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .metrics .value small { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
+  .node-card .meta { color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
+
+  /* ---- toolbar + legend ---- */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; font-size: 13px; color: var(--text-secondary); }
+  .range { display: flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+  .seg button { font: inherit; color: var(--text-secondary); background: none; border: 0; padding: 5px 12px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { color: var(--text-primary); background: var(--grid); font-weight: 600; }
+  .legend { display: flex; gap: 14px; margin-left: auto; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
+  .legend i { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+
+  /* ---- charts ---- */
+  .chart-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px 8px; margin-bottom: 12px; }
+  .chart-card h2 { font-size: 15px; margin: 0 0 6px; }
+  .chart { position: relative; height: 220px; }
+  .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .chart svg:focus { outline: none; }
+  .chart svg:focus-visible { outline: 2px solid var(--n1); outline-offset: 4px; border-radius: 4px; }
+  .chart .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-secondary); font-size: 14px; }
+  .axis text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .end-label { fill: var(--text-primary); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; z-index: 2;
+  }
+  .tooltip .row { display: flex; align-items: center; gap: 8px; }
+  .tooltip .row + .row { margin-top: 2px; }
+  .tooltip .key { width: 12px; height: 2px; border-radius: 1px; }
+  .tooltip strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .tooltip .name, .tooltip .time { color: var(--text-secondary); }
+  .tooltip .time { margin-top: 3px; }
+
+  /* ---- table ---- */
+  details { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px; }
+  summary { cursor: pointer; font-size: 14px; }
+  .table-wrap { max-height: 360px; overflow: auto; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  td .key { display: inline-block; width: 10px; height: 2px; border-radius: 1px; vertical-align: middle; margin-right: 6px; }
+  th { position: sticky; top: 0; background: var(--surface-1); color: var(--text-secondary); font-weight: 500; }
+  footer { margin-top: 20px; color: var(--text-secondary); font-size: 12px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Temperature &amp; Humidity</h1>
+      <div class="sub" id="subtitle">ESP32 + DHT21 sensor nodes · updates every 20 s</div>
+    </div>
+    <span class="pill" id="status" role="status">Loading…</span>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="nodes" id="nodes" aria-label="Latest reading per node"></section>
+
+  <div class="toolbar">
+    <div class="range">
+      <span>Range</span>
+      <div class="seg" role="group" aria-label="Time range">
+        <button type="button" data-min="60">1 h</button>
+        <button type="button" data-min="360">6 h</button>
+        <button type="button" data-min="1440" aria-pressed="true">24 h</button>
+        <button type="button" data-min="10080">7 d</button>
+      </div>
+    </div>
+    <div class="legend" id="legend" aria-label="Legend"></div>
+  </div>
+
+  <section class="chart-card">
+    <h2>Temperature (°C)</h2>
+    <div class="chart" id="chart-temp"></div>
+  </section>
+  <section class="chart-card">
+    <h2>Humidity (%)</h2>
+    <div class="chart" id="chart-hum"></div>
+  </section>
+
+  <details>
+    <summary>Show data table</summary>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>Node</th><th>Temperature (°C)</th><th>Humidity (%)</th><th>Heat index (°C)</th></tr></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </details>
+
+  <footer>
+    Data stored on <a href="https://thingspeak.mathworks.com/" rel="noopener">ThingSpeak</a>,
+    page hosted on GitHub Pages.
+  </footer>
+</main>
+
+<!-- MQTT client for real-time readings (pinned version + integrity hash) -->
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"
+        integrity="sha384-u4uqeACkFcoKl57rBQJHVGDd1pqhW4w8X3WjTu1ZksPdxoLqdt34jpoNkJisE25W"
+        crossorigin="anonymous"></script>
+<script>
+/* =================================================================
+ *  CONFIG – one entry per ESP32 node, each with its OWN ThingSpeak channel.
+ *  channel: the Channel ID on the channel page ("" = not set up yet)
+ *  readKey: only needed if that channel is Private; "" for Public.
+ * ================================================================= */
+const NODES = [
+  { name: "Node 1", channel: "3618799", readKey: "", topic: "node1" },
+  { name: "Node 2", channel: "3625294", readKey: "", topic: "node2" },
+];
+
+/* Real-time readings over MQTT. MQTT_PREFIX must match the ESP32 sketch. */
+const MQTT_URL    = "wss://broker.hivemq.com:8884/mqtt";
+const MQTT_PREFIX = "iotlab/8ca1b765";
+
+const REFRESH_MS    = 20000;            // ThingSpeak history refresh
+const STALE_MS      = 2 * 60 * 1000;    // history only: no data for 2 min -> "offline"
+const LIVE_STALE_MS = 10 * 1000;        // real-time: no reading for 10 s -> "offline"
+const LIVE_KEEP_MS  = 10 * 60 * 1000;   // keep 2-s live points this long; older ones come from ThingSpeak
+const GAP_MS     = 5 * 60 * 1000;    // break a line across gaps > 5 min
+const TABLE_ROWS = 300;
+const COLORS     = ["var(--n1)", "var(--n2)", "var(--n3)"];
+
+/* ?demo shows simulated data for every node */
+const DEMO = new URLSearchParams(location.search).has("demo");
+
+let rangeMin = 1440;
+const nodes = NODES.map((n, i) => ({
+  ...n, color: COLORS[i % COLORS.length],
+  rows: [],          // what the charts show: ThingSpeak history + live points
+  history: [],       // [{t: Date, temp, hum, heat}] from ThingSpeak, every 20 s
+  live: [],          // readings pushed over MQTT, every 2 s
+  last: null,        // newest reading from either source
+  gotLive: false, mqttStatus: null,
+  error: null, loaded: false, card: null
+}));
+let mqttUp = false;
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function h(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+const num = v => (v === null || v === undefined || v === "" ? NaN : parseFloat(v));
+const fmt = v => (Number.isFinite(v) ? v.toFixed(1) : "–");
+const fmtTime = (d, withDate) => d.toLocaleString([], withDate
+  ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+  : { hour: "2-digit", minute: "2-digit" });
+const fmtFull = d => d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function minMax(vals) {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  return lo === Infinity ? null : [lo, hi];
+}
+function ago(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 2) return "just now";
+  if (s < 60) return s + " s ago";
+  const m = Math.round(s / 60);
+  if (m < 60) return m + " min ago";
+  const hr = Math.round(m / 60);
+  if (hr < 48) return hr + " h ago";
+  return Math.round(hr / 24) + " days ago";
+}
+const SPAN = { 60: "Last hour", 360: "Last 6 h", 1440: "Last 24 h", 10080: "Last 7 days" };
+
+/* ---------- status (icon + label, never colour alone) ---------- */
+const ICONS = {
+  good:     '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--good)"/><path d="M4.5 8.2l2.3 2.3 4.7-4.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warning:  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l7 12.5H1z" fill="var(--warning)"/><path d="M8 6v3.6" stroke="#191919" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.8" r=".9" fill="#191919"/></svg>',
+  critical: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--critical)"/><path d="M5.5 5.5l5 5m0-5l-5 5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  none:     '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--text-secondary)" stroke-width="1.5"/></svg>'
+};
+function setPill(node, kind, text) {
+  node.innerHTML = ICONS[kind] || "";
+  node.appendChild(document.createTextNode(text));
+}
+function nodeStatus(n) {
+  if (DEMO) return ["warning", "Simulated"];
+  if (!n.channel && !n.gotLive) return ["none", "Not set up"];
+  if (!n.loaded && !n.last) return ["none", "Loading…"];
+  if (n.error && !n.last) return ["critical", "Can't load data"];
+  if (!n.last) return ["warning", "Waiting for first reading"];
+  const age = Date.now() - n.last.t.getTime();
+  const realtime = mqttUp && n.gotLive;
+  if (n.mqttStatus === "offline" || age > (realtime ? LIVE_STALE_MS : STALE_MS))
+    return ["warning", "Offline · last seen " + ago(age)];
+  return ["good", realtime ? "Live · real-time" : "Live"];
+}
+function updateStatuses() {
+  $("subtitle").textContent = `${nodes.length} ESP32 + DHT21 sensor node${nodes.length > 1 ? "s" : ""} · ` +
+    (mqttUp ? "real-time, a reading every 2 s" : "updates every 20 s");
+  let live = 0, configured = 0, errors = 0;
+  for (const n of nodes) {
+    const [kind, text] = nodeStatus(n);
+    setPill(n.card.status, kind, text);
+    n.card.updated.textContent = !n.last ? "" : DEMO ? "Simulated data" : "Updated " + ago(Date.now() - n.last.t.getTime());
+    if (n.channel || n.gotLive) configured++;
+    if (kind === "good") live++;
+    if (kind === "critical") errors++;
+  }
+  const pill = $("status");
+  if (DEMO) return setPill(pill, "warning", "Simulated data");
+  if (!configured) return setPill(pill, "critical", "Not configured");
+  if (live === configured) return setPill(pill, "good", configured === 1 ? "Live" : `All ${configured} nodes live`);
+  if (errors === configured) return setPill(pill, "critical", "Can't load data");
+  setPill(pill, "warning", `${live} of ${configured} nodes live`);
+}
+function setBanner(items) {
+  const b = $("banner");
+  b.textContent = "";
+  for (const it of items) {
+    const line = h("div");
+    if (it.strong) line.appendChild(h("strong", "", it.strong + " "));
+    line.appendChild(document.createTextNode(it.text));
+    b.appendChild(line);
+  }
+  b.hidden = !items.length;
+}
+
+/* ---------- node cards ---------- */
+function buildCards() {
+  const wrap = $("nodes");
+  for (const n of nodes) {
+    const card = h("article", "node-card");
+    const head = h("div", "node-head");
+    const key = h("span", "key"); key.style.background = n.color;
+    const status = h("span", "nstatus"); status.setAttribute("role", "status");
+    head.append(key, h("span", "name", n.name), status);
+
+    const metrics = h("div", "metrics");
+    const cell = (label, unit) => {
+      const c = h("div"), v = h("div", "value"), span = h("span", "", "–");
+      v.append(span, h("small", "", unit));
+      c.append(h("div", "label", label), v);
+      metrics.appendChild(c);
+      return span;
+    };
+    const temp = cell("Temperature", "°C"), hum = cell("Humidity", "%"), heat = cell("Feels like", "°C");
+    const updated = h("div", "meta"), range = h("div", "meta");
+    card.append(head, metrics, updated, range);
+    wrap.appendChild(card);
+    n.card = { status, temp, hum, heat, updated, range };
+  }
+}
+function renderCards() {
+  for (const n of nodes) {
+    const c = n.card, L = n.last;
+    c.temp.textContent = L ? fmt(L.temp) : "–";
+    c.hum.textContent  = L ? fmt(L.hum)  : "–";
+    c.heat.textContent = L ? fmt(L.heat) : "–";
+    const t = minMax(n.rows.map(r => r.temp)), hm = minMax(n.rows.map(r => r.hum));
+    if (t && hm) c.range.textContent = `${SPAN[rangeMin]}: ${fmt(t[0])}–${fmt(t[1])} °C · ${fmt(hm[0])}–${fmt(hm[1])} %`;
+    else if (!n.channel && !DEMO) c.range.textContent = "Add this node's ThingSpeak channel ID to NODES in index.html.";
+    else c.range.textContent = n.loaded || DEMO ? "No readings in this range." : "";
+  }
+}
+
+/* ---------- data loading ---------- */
+const parseFeed = f => ({ t: new Date(f.created_at), temp: num(f.field1), hum: num(f.field2), heat: num(f.field3) });
+
+async function loadFeed(n) {
+  let url = `https://api.thingspeak.com/channels/${encodeURIComponent(n.channel)}/feeds.json?minutes=${rangeMin}&results=8000`;
+  // ThingSpeak returns at most 8000 points; average long ranges into 30-min buckets
+  if (rangeMin > 1440) url += "&average=30";
+  if (n.readKey) url += `&api_key=${encodeURIComponent(n.readKey)}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (res.status === 400 || res.status === 404)
+    throw new Error(`channel ${n.channel} is private or doesn't exist (HTTP ${res.status}). On ThingSpeak: open the channel → Sharing → "Share channel view with everyone", or set its readKey.`);
+  if (!res.ok) throw new Error(`ThingSpeak HTTP ${res.status}`);
+  const data = await res.json();
+  if (data === -1 || !data.feeds) throw new Error(`channel ${n.channel} not found or private.`);
+  return data.feeds.map(parseFeed).filter(r => Number.isFinite(r.temp) || Number.isFinite(r.hum));
+}
+async function loadLast(n) {
+  let url = `https://api.thingspeak.com/channels/${encodeURIComponent(n.channel)}/feeds/last.json`;
+  if (n.readKey) url += `?api_key=${encodeURIComponent(n.readKey)}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) return null;
+  const f = await res.json();
+  return f && f !== -1 && f.created_at ? parseFeed(f) : null;
+}
+
+function makeDemo(i) {
+  // Simulated data for previewing the layout only; each node slightly different.
+  const out = [], now = Date.now(), step = 60 * 1000;
+  for (let k = rangeMin; k >= 0; k--) {
+    const t = now - k * step, day = (t / 86400000) * 2 * Math.PI, ph = 1.8 + i * 0.5;
+    const temp = 26 + i * 1.8 + 4 * Math.sin(day - ph) + 0.3 * Math.sin(t / (420000 + i * 90000));
+    const hum  = 58 - i * 7 - 12 * Math.sin(day - ph) + 1.2 * Math.sin(t / (300000 + i * 70000));
+    out.push({ t: new Date(t), temp, hum, heat: temp + (hum > 40 ? (hum - 40) * 0.05 : 0) });
+  }
+  return out;
+}
+
+async function refresh() {
+  if (DEMO) {
+    nodes.forEach((n, i) => { n.history = n.rows = makeDemo(i); n.last = n.rows[n.rows.length - 1]; n.loaded = true; n.error = null; });
+    setBanner([{ strong: "Demo mode:", text: "every reading and chart below is simulated, not from your sensors. Remove ?demo from the URL to see real data." }]);
+    return renderAll();
+  }
+  await Promise.all(nodes.map(async n => {
+    if (!n.channel) return;
+    try {
+      const [feed, last] = await Promise.all([loadFeed(n), loadLast(n)]);
+      n.history = feed;
+      const newest = last || feed[feed.length - 1] || null;
+      if (newest && (!n.last || newest.t > n.last.t)) n.last = newest;   // MQTT may already be newer
+      rebuildRows(n);
+      n.error = null;
+    } catch (err) {
+      console.error(n.name, err);
+      n.error = err.message;
+    }
+    n.loaded = true;
+  }));
+
+  const notes = [];
+  if (!nodes.some(n => n.channel))
+    notes.push({ strong: "Setup needed:", text: "set each node's ThingSpeak channel ID in NODES near the top of the script in index.html. Add ?demo to the URL to preview the layout." });
+  for (const n of nodes) if (n.error) notes.push({ strong: n.name + ":", text: n.error });
+  setBanner(notes);
+  renderAll();
+}
+
+/* ---------- real-time (MQTT) ---------- */
+function rebuildRows(n) {
+  const cutoff = Date.now() - LIVE_KEEP_MS;
+  n.live = n.live.filter(r => r.t.getTime() >= cutoff);
+  const liveStart = n.live.length ? n.live[0].t.getTime() : Infinity;
+  n.rows = n.history.filter(r => r.t.getTime() < liveStart).concat(n.live);
+}
+
+let liveTimer = null;
+function onLiveReading() {
+  renderCards();                       // numbers update on every reading
+  updateStatuses();
+  if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; renderCharts(); renderTable(); }, 1000);
+}
+
+function startMqtt() {
+  if (DEMO || !window.mqtt) return;    // no client library (offline / blocked): history only
+  const client = mqtt.connect(MQTT_URL, {
+    clientId: "iotlab-web-" + Math.random().toString(16).slice(2, 10),
+    reconnectPeriod: 3000, connectTimeout: 10000, clean: true
+  });
+  client.on("connect", () => {
+    mqttUp = true;
+    client.subscribe([MQTT_PREFIX + "/+/reading", MQTT_PREFIX + "/+/status"]);
+    updateStatuses();
+  });
+  client.on("close", () => { mqttUp = false; updateStatuses(); });
+  client.on("message", (topic, payload, packet) => {
+    const [nodeTopic, kind] = topic.slice(MQTT_PREFIX.length + 1).split("/");
+    const n = nodes.find(x => x.topic === nodeTopic);
+    if (!n) return;
+    const text = payload.toString();
+    if (kind === "status") { n.mqttStatus = text; updateStatuses(); return; }
+    if (kind !== "reading") return;
+    let d;
+    try { d = JSON.parse(text); } catch { return; }
+    if (!Number.isFinite(d.t) || !Number.isFinite(d.h)) return;
+    // ts = when the board took the reading (NTP time). A retained message without one is of unknown age: skip it.
+    if (!Number.isFinite(d.ts) && packet.retain) return;
+    const t = Number.isFinite(d.ts) ? new Date(d.ts * 1000) : new Date();
+    const r = { t, temp: d.t, hum: d.h, heat: Number.isFinite(d.hi) ? d.hi : NaN };
+    if (!n.last || r.t >= n.last.t) n.last = r;
+    const prev = n.live[n.live.length - 1];
+    if (!prev || r.t > prev.t) n.live.push(r);
+    if (!packet.retain) n.gotLive = true;
+    rebuildRows(n);
+    onLiveReading();
+  });
+}
+
+/* ---------- render ---------- */
+function renderAll() {
+  renderCards();
+  updateStatuses();
+  renderCharts();
+  renderTable();
+}
+
+// Don't redraw a chart under the reader's pointer: the tooltip would vanish every 2 s.
+let chartBusy = false, chartPending = false;
+function renderCharts() {
+  if (chartBusy) { chartPending = true; return; }
+  const withData = nodes.filter(n => n.rows.length);
+
+  const legend = $("legend");
+  legend.textContent = "";
+  if (withData.length >= 2) for (const n of withData) {
+    const item = h("span"), key = h("i"); key.style.background = n.color;
+    item.append(key, document.createTextNode(n.name));
+    legend.appendChild(item);
+  }
+
+  const series = field => withData.map(n => ({
+    name: n.name, color: n.color,
+    pts: n.rows.filter(r => Number.isFinite(r[field])).map(r => ({ t: r.t, v: r[field] }))
+  }));
+  drawChart($("chart-temp"), series("temp"), { unit: "°C", name: "Temperature" });
+  drawChart($("chart-hum"),  series("hum"),  { unit: "%",  name: "Humidity" });
+}
+
+function renderTable() {
+  if (!document.querySelector("details").open) return;   // only while the table is shown
+  const body = $("table-body");
+  body.textContent = "";
+  const all = [];
+  for (const n of nodes) for (const r of n.rows) all.push({ n, r });
+  all.sort((a, b) => b.r.t - a.r.t);
+  for (const { n, r } of all.slice(0, TABLE_ROWS)) {
+    const tr = h("tr");
+    tr.appendChild(h("td", "", fmtFull(r.t)));
+    const nameCell = h("td"), key = h("span", "key"); key.style.background = n.color;
+    nameCell.append(key, document.createTextNode(n.name));
+    tr.appendChild(nameCell);
+    for (const v of [r.temp, r.hum, r.heat]) tr.appendChild(h("td", "", fmt(v)));
+    body.appendChild(tr);
+  }
+  if (!all.length) {
+    const tr = h("tr"), td = h("td", "", "No readings in this range.");
+    td.colSpan = 5; tr.appendChild(td); body.appendChild(tr);
+  }
+}
+
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+function nearest(arr, t, get) {          // binary search on a time-sorted array
+  let a = 0, b = arr.length - 1;
+  while (b - a > 1) { const c = (a + b) >> 1; if (get(arr[c]) < t) a = c; else b = c; }
+  return Math.abs(get(arr[a]) - t) <= Math.abs(get(arr[b]) - t) ? a : b;
+}
+
+function drawChart(box, series, opt) {
+  box.textContent = "";
+  series = series.filter(s => s.pts.length);
+  if (!series.length) {
+    box.appendChild(h("div", "empty", "No readings in this range yet."));
+    return;
+  }
+
+  const W = box.clientWidth || 600, H = box.clientHeight || 220;
+  const m = { top: 10, right: 78, bottom: 24, left: 40 };
+  const iw = W - m.left - m.right, ih = H - m.top - m.bottom;
+
+  // X domain = the selected range, so 1 h / 24 h actually look different
+  const lastT  = Math.max(...series.map(s => s.pts[s.pts.length - 1].t.getTime()));
+  const firstT = Math.min(...series.map(s => s.pts[0].t.getTime()));
+  const x1 = DEMO ? lastT : Math.max(Date.now(), lastT);
+  const x0 = Math.min(x1 - rangeMin * 60000, firstT);
+  let [lo, hi] = minMax(series.flatMap(s => s.pts.map(p => p.v)));
+  const pad = Math.max((hi - lo) * 0.15, 0.5);
+  lo -= pad; hi += pad;
+  const step = niceStep((hi - lo) / 4);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+
+  const X = t => m.left + ((t - x0) / (x1 - x0)) * iw;
+  const Y = v => m.top + (1 - (v - lo) / (hi - lo)) * ih;
+
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, tabindex: "0", role: "img",
+    "aria-label": `${opt.name} chart: ${series.map(s => `${s.name} latest ${fmt(s.pts[s.pts.length - 1].v)} ${opt.unit}`).join(", ")}. Use arrow keys to read values.` }, box);
+
+  // grid + y labels
+  const axis = el("g", { class: "axis" }, svg);
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    const y = Y(v);
+    el("line", { x1: m.left, x2: W - m.right, y1: y, y2: y, stroke: "var(--grid)", "stroke-width": 1 }, axis);
+    const t = el("text", { x: m.left - 6, y: y + 4, "text-anchor": "end" }, axis);
+    t.textContent = Number.isInteger(step) ? v.toFixed(0) : v.toFixed(1);
+  }
+  // x labels
+  const withDate = rangeMin > 1440;
+  const ticks = W < 480 ? 3 : 5;
+  for (let i = 0; i < ticks; i++) {
+    const t = x0 + (i / (ticks - 1)) * (x1 - x0);
+    const tx = el("text", { x: X(t), y: H - 6, "text-anchor": i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" }, axis);
+    tx.textContent = fmtTime(new Date(t), withDate);
+  }
+
+  // one line per node (broken across long gaps, e.g. node offline)
+  const gapMs = rangeMin > 1440 ? 3 * 30 * 60000 : GAP_MS;
+  for (const s of series) {
+    let d = "";
+    s.pts.forEach((p, i) => {
+      const gap = i > 0 && p.t - s.pts[i - 1].t > gapMs;
+      d += (i === 0 || gap ? "M" : "L") + X(p.t).toFixed(1) + " " + Y(p.v).toFixed(1);
+    });
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    const lp = s.pts[s.pts.length - 1];
+    el("circle", { cx: X(lp.t), cy: Y(lp.v), r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  }
+
+  // direct labels at each line's end, nudged apart so they never overlap
+  const labels = series.map(s => {
+    const lp = s.pts[s.pts.length - 1];
+    return { s, x: X(lp.t) + 9, y: Y(lp.v) + 4 };
+  }).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++)
+    if (labels[i].y - labels[i - 1].y < 13) labels[i].y = labels[i - 1].y + 13;
+  const over = labels[labels.length - 1].y - (m.top + ih + 4);
+  if (over > 0) labels.forEach(l => { l.y -= over; });
+  for (const l of labels) {
+    const t = el("text", { x: l.x, y: l.y, class: "end-label" }, svg);
+    t.textContent = `${l.s.name} ${fmt(l.s.pts[l.s.pts.length - 1].v)}`;
+  }
+
+  // hover layer: crosshair snaps to the nearest reading; tooltip lists every node at that time
+  const times = [...new Set(series.flatMap(s => s.pts.map(p => p.t.getTime())))].sort((a, b) => a - b);
+  const tol = rangeMin > 1440 ? 45 * 60000 : 3 * 60000;
+  const cross = el("line", { y1: m.top, y2: m.top + ih, stroke: "var(--text-secondary)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }, svg);
+  const dots = series.map(s => el("circle", { r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg));
+  const hit = el("rect", { x: m.left, y: 0, width: iw, height: H, fill: "transparent" }, svg);
+
+  const tip = h("div", "tooltip"), tipRows = h("div"), tm = h("div", "time");
+  tip.append(tipRows, tm); box.appendChild(tip);
+
+  let idx = times.length - 1;
+  function show(i) {
+    idx = i;
+    chartBusy = true;
+    const t = times[i], x = X(t);
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+    tipRows.textContent = "";
+    let ySum = 0, yN = 0;
+    series.forEach((s, k) => {
+      const p = s.pts[nearest(s.pts, t, q => q.t.getTime())];
+      if (Math.abs(p.t - t) > tol) { dots[k].setAttribute("visibility", "hidden"); return; }
+      dots[k].setAttribute("cx", X(p.t)); dots[k].setAttribute("cy", Y(p.v)); dots[k].setAttribute("visibility", "visible");
+      ySum += Y(p.v); yN++;
+      const row = h("div", "row"), key = h("span", "key"); key.style.background = s.color;
+      row.append(key, h("strong", "", `${fmt(p.v)} ${opt.unit}`), h("span", "name", s.name));
+      tipRows.appendChild(row);
+    });
+    tm.textContent = `${opt.name} · ${fmtFull(new Date(t))}`;
+    tip.style.display = "block";
+    const sx = box.clientWidth / W, tw = tip.offsetWidth;
+    let left = x * sx + 12;
+    if (left + tw > box.clientWidth) left = x * sx - tw - 12;
+    tip.style.left = Math.max(0, left) + "px";
+    tip.style.top = Math.max(0, (yN ? ySum / yN : m.top) * (box.clientHeight / H) - 40) + "px";
+  }
+  function hide() {
+    cross.setAttribute("visibility", "hidden");
+    dots.forEach(d => d.setAttribute("visibility", "hidden"));
+    tip.style.display = "none";
+    chartBusy = false;
+    if (chartPending) { chartPending = false; setTimeout(renderCharts, 0); }
+  }
+  hit.addEventListener("pointermove", e => {
+    const r = svg.getBoundingClientRect();
+    const sx = ((e.clientX - r.left) / r.width) * W;
+    show(nearest(times, x0 + ((sx - m.left) / iw) * (x1 - x0), v => v));
+  });
+  hit.addEventListener("pointerleave", hide);
+  svg.addEventListener("focus", () => show(idx));
+  svg.addEventListener("blur", hide);
+  svg.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft")  { show(Math.max(0, idx - 1)); e.preventDefault(); }
+    if (e.key === "ArrowRight") { show(Math.min(times.length - 1, idx + 1)); e.preventDefault(); }
+  });
+}
+
+/* ---------- wiring ---------- */
+document.querySelectorAll(".seg button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b === btn));
+    rangeMin = +btn.dataset.min;
+    refresh();
+  });
+});
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderAll, 150); });
+
+document.querySelector("details").addEventListener("toggle", renderTable);
+buildCards();
+updateStatuses();
+refresh();
+startMqtt();
+setInterval(refresh, REFRESH_MS);
+setInterval(updateStatuses, 1000);
+</script>
+</body>
+</html>
