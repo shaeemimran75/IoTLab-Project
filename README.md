@@ -1,6 +1,6 @@
 # IoTLab: ESP32 Temperature & Humidity Monitor
 
-Two ESP32 nodes measure temperature and humidity and show them on a live web dashboard.
+Two ESP32 nodes measure temperature and humidity and showed on a live web dashboard.
 
 **Live dashboard:** https://shaeemimran75.github.io/IoTLab-Project/
 
@@ -54,6 +54,3 @@ The dashboard is `index.html`, hosted with GitHub Pages from the `main` branch. 
 - TLS certificate checking is disabled in the firmware.
 
 
-| Rafia Ameen | 20231-34972 |
-
-Submitted to **Dr. Ali Akbar Siddiqui**, Department of Computer Science, Institute of Business Management (IoBM).
